@@ -21,8 +21,8 @@ setDefaultTimeout(180_000)
 
 const v2 = addresses.sepolia.v2
 const usdc = v2.paymentToken
-const dai = '0xF6faC8A58a0BE13b9197f27C41B73162Fe32572b'
-const ethRegistry = '0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4'
+const dai = '0x2a1Bbd2b307672E848De4b3de9360B0E3407155e'
+const ethRegistry = '0x8883AD83d864B980E4E59616064435a3E4e13Da0'
 const YEAR = 31_536_000
 
 const mintableAbi = [

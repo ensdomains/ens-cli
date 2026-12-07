@@ -320,16 +320,16 @@ export const addresses = {
     resolver: '0xE99638b40E4Fff0129D56f03b55b6bbC4BBE49b5',
     universalResolver: '0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe',
     nameWrapper: '0x0635513f179D50A207757E05759CbD106d7dFcE8',
-    // 2026-10-01 deployment (contracts-v2 07e55a05).
+    // 2026-12-07 fresh deployment (contracts-v2 2d1a5f27, PR #511).
     v2: {
-      registrar: '0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3',
-      renewerV1: '0xf2ece44980778966b8a0FccB3A9E339440f6e045',
-      paymentToken: '0x240b0316Df57887DBBE58b586508b19e633a14aa',
-      resolverFactory: '0xDa70306C98E97eCe36F997a21368e53298572991',
-      resolverImplementation: '0x115eb53F0c60696633855F90b138178Fb40b2b2C',
-      subregistryImplementation: '0x9BD8a88719068D09ecee662f36C0E3856708366a',
-      lockedMigrationController: '0x6029a063d69b09D23c52a754a90E4FE43aDac3A8',
-      unlockedMigrationController: '0x2a35B94DF22cc7354570be2284655E2CDC0e64A2',
+      registrar: '0xCb652D346b20CddECcae9083Bcf4B3A0a7999E4c',
+      renewerV1: '0x1dEB5C9fBaeEAF507A812c955C62f456f439561C',
+      paymentToken: '0xF1ec463D35890E30A0cC58250DB3D10Da59966D6',
+      resolverFactory: '0x85dd30ad2F0aB38a1e30512Ca086F2b64c37Ec2e',
+      resolverImplementation: '0x2D686e0a740E7bAE291e2eBb342f0222a1cCFE9c',
+      subregistryImplementation: '0xFBF40D9Eb1938c88609144C0307343A0fF42D1F1',
+      lockedMigrationController: '0x9D922711A70A824c56aEeBF23CEe08b016779D7F',
+      unlockedMigrationController: '0x2EF97622168416501795149d14Ca7c7ae9f5BD47',
     },
   },
 } as const
