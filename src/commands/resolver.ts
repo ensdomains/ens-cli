@@ -23,17 +23,9 @@ import {
   V2Status,
   computeOwnedResolverAddress,
   defaultOwnedResolverSalt,
+  formatSalt,
 } from '../lib/v2.ts'
 import { encodeV2RecordOperation, parseRecordOperations } from '../lib/records.ts'
-
-// ENSv2's EnhancedAccessControl packs each role into a 4-bit group, so a 1 in
-// every nibble grants the admin all roles (ALL_ROLES in the ENSv2 contracts).
-const DEFAULT_ROLE_BITMAP = ALL_ROLES
-
-function parseSalt(salt: string | undefined, owner: `0x${string}`): bigint {
-  if (salt) return BigInt(salt)
-  return defaultOwnedResolverSalt(owner)
-}
 
 export const resolverCommands = Cli.create('resolver', {
   description: 'ENSv2 resolver utilities',
@@ -96,8 +88,8 @@ export const resolverCommands = Cli.create('resolver', {
 
       const deployer = getAddress(c.args.deployer)
       const admin = c.options.admin ? getAddress(c.options.admin) : deployer
-      const salt = parseSalt(c.options.salt, admin)
-      const roleBitmap = c.options.roleBitmap ? BigInt(c.options.roleBitmap) : DEFAULT_ROLE_BITMAP
+      const salt = c.options.salt ? BigInt(c.options.salt) : defaultOwnedResolverSalt(admin)
+      const roleBitmap = c.options.roleBitmap ? BigInt(c.options.roleBitmap) : ALL_ROLES
       if ((c.options.name == null) !== (c.options.records == null)) {
         throw new Error('--name and --records must be provided together')
       }
@@ -151,8 +143,7 @@ export const resolverCommands = Cli.create('resolver', {
         proxyLogic: proxy.proxyLogic,
         deployer,
         admin,
-        salt: salt.toString(),
-        saltHex: toHex(salt, { size: 32 }),
+        ...formatSalt(salt),
         outerSalt: proxy.outerSalt,
         roleBitmap: roleBitmap.toString(),
         roleBitmapHex: toHex(roleBitmap, { size: 32 }),

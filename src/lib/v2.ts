@@ -78,15 +78,10 @@ export async function getRenewPrice(opts: {
   }
 }
 
-export const ROLE_REGISTRAR = 1n << 0n
-export const ROLE_REGISTER_RESERVED = 1n << 4n
-export const ROLE_SET_PARENT = 1n << 8n
 export const ROLE_UNREGISTER = 1n << 12n
 export const ROLE_RENEW = 1n << 16n
 export const ROLE_SET_SUBREGISTRY = 1n << 20n
 export const ROLE_SET_RESOLVER = 1n << 24n
-export const ROLE_SET_URI = 1n << 36n
-export const ROLE_UPGRADE = 1n << 124n
 export const ROLE_UNREGISTER_ADMIN = ROLE_UNREGISTER << 128n
 export const ROLE_RENEW_ADMIN = ROLE_RENEW << 128n
 export const ROLE_SET_SUBREGISTRY_ADMIN = ROLE_SET_SUBREGISTRY << 128n
@@ -108,7 +103,6 @@ export const V2_DEFAULT_OWNER_ROLE_BITMAP =
 export const ALL_ROLES = BigInt(
   '0x1111111111111111111111111111111111111111111111111111111111111111',
 )
-export const MAX_UINT64 = (1n << 64n) - 1n
 
 const USER_REGISTRY_ID = keccak256(stringToBytes('UserRegistry'))
 const USER_REGISTRY_VERSION = 0n
@@ -196,8 +190,9 @@ export async function resolveDeployedOwnedResolver(opts: {
   return isHex(code) && code !== '0x' ? proxy.address : zeroAddress
 }
 
-export function splitEnsName(name: string) {
-  return name.split('.')
+export function resolverSource(option: string | undefined, resolver: `0x${string}`) {
+  if (option != null) return 'option'
+  return resolver === zeroAddress ? 'none' : 'ownedResolver'
 }
 
 export function splitSubname(name: string): { label: string; parent: string } {
@@ -211,7 +206,7 @@ export function splitSubname(name: string): { label: string; parent: string } {
 }
 
 export function assertV2EthName(name: string) {
-  const labels = splitEnsName(name)
+  const labels = name.split('.')
   if (labels.length < 2 || labels[labels.length - 1] !== 'eth') {
     throw new Error(`ENSv2 commands currently only support names under .eth. Got: ${name}`)
   }
@@ -238,7 +233,6 @@ export async function getV2RegistryForName(opts: {
     if (isAddressEqual(subregistry, zeroAddress)) {
       return {
         registry: zeroAddress,
-        missingLabel: label,
         missingName: labels.slice(i, labels.length).join('.'),
       }
     }
@@ -246,7 +240,7 @@ export async function getV2RegistryForName(opts: {
     registry = getAddress(subregistry)
   }
 
-  return { registry, missingLabel: null, missingName: null }
+  return { registry, missingName: null }
 }
 
 export async function getV2ParentRegistryForName(opts: {
@@ -255,13 +249,12 @@ export async function getV2ParentRegistryForName(opts: {
   name: string
 }) {
   const { label, parent } = splitSubname(opts.name)
-  const parentLabels = splitEnsName(parent)
+  const parentLabels = parent.split('.')
   if (parentLabels.length === 1 && parentLabels[0] === 'eth') {
     return {
       label,
       parent,
       registry: getAddress(opts.rootRegistry),
-      missingLabel: null,
       missingName: null,
     }
   }
@@ -299,7 +292,7 @@ export async function findV2Entry(opts: {
   rootRegistry: `0x${string}`
   name: string
 }): Promise<V2Entry> {
-  const labels = splitEnsName(opts.name)
+  const labels = opts.name.split('.')
   let registry = getAddress(opts.rootRegistry)
 
   for (const label of labels.slice(1).reverse()) {

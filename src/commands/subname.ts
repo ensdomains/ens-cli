@@ -11,6 +11,7 @@ import {
   getV2ParentRegistryForName,
   parseBigIntOption,
   resolveDeployedOwnedResolver,
+  resolverSource,
   splitSubname,
 } from '../lib/v2.ts'
 
@@ -67,11 +68,11 @@ export const subnameCommands = Cli.create('subname', {
   async run(c) {
     const { client, chain } = clientFromContext(c)
     const name = validateName(c.args.name)
-    const { parent: parentName } = splitSubname(name)
-    if (parentName === 'eth') {
+    const { label, parent } = splitSubname(name)
+    if (parent === 'eth') {
       throw new Error(`Use ens register to create 2LD .eth names. Got: ${name}`)
     }
-    const v2 = await activeV2Name(c, parentName)
+    const v2 = await activeV2Name(c, parent)
 
     if (v2) {
       const v2Deployment = v2.deployment
@@ -130,12 +131,7 @@ export const subnameCommands = Cli.create('subname', {
         parentRegistry: parent.registry,
         owner,
         resolver,
-        resolverSource:
-          c.options.resolver != null
-            ? 'option'
-            : resolver === zeroAddress
-              ? 'none'
-              : 'ownedResolver',
+        resolverSource: resolverSource(c.options.resolver, resolver),
         subregistry: childSubregistry,
         roleBitmap: roleBitmap.toString(),
         expiry: expiry.toString(),
@@ -146,9 +142,6 @@ export const subnameCommands = Cli.create('subname', {
 
     const registryAddress = addresses[chain].registry
     const nameWrapperAddress = addresses[chain].nameWrapper
-    const dot = name.indexOf('.')
-    const label = name.slice(0, dot)
-    const parent = name.slice(dot + 1)
     const parentNode = namehash(parent)
 
     const parentRegistryOwner = await client.readContract({
