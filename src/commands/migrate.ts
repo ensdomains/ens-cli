@@ -239,11 +239,7 @@ export const migrateCommand = Cli.create('migrate', {
           'Warning: CANNOT_SET_RESOLVER causes the resolver payload to be ignored; the v1 resolver is preserved and a known PublicResolver may be replaced with PublicResolverV2.',
         )
       }
-      if (
-        kind === 'wrapped-locked' &&
-        (fuses & CANNOT_APPROVE) !== 0 &&
-        !isAddressEqual(tokenApproval, zeroAddress)
-      ) {
+      if (!isAddressEqual(tokenApproval, zeroAddress)) {
         flags.push(
           `Warning: CANNOT_APPROVE is burned while getApproved() is ${tokenApproval}; migration is expected to revert with FrozenTokenApproval.`,
         )

@@ -49,9 +49,6 @@ export function universalResolverAddress(c: Context, chain: Chain): `0x${string}
 
 // contracts-v2 INormalizedUniversalResolver includes isENSv2().
 const NORMALIZED_UNIVERSAL_RESOLVER_INTERFACE_ID = '0xfe0badd6'
-type V2Inactive = { readonly isV2: false }
-type V2Active = { readonly isV2: true; readonly ethRegistry: `0x${string}` }
-type V2NameActive = V2Active & { readonly nameState: V2RegistryState }
 
 /** The value of a settled read, rethrowing its error. */
 export function settled<T>(result: PromiseSettledResult<T>): T {
@@ -123,12 +120,9 @@ function isMigrated(nameState: V2RegistryState) {
   )
 }
 
-export function isV2Active(c: Context): Promise<V2Active | V2Inactive>
-export function isV2Active(c: Context, name: string): Promise<V2NameActive | V2Inactive>
-export async function isV2Active(c: Context, name?: string) {
+export async function isV2Active(c: Context, name: string) {
   const ethRegistry = await v2EthRegistry(c)
   if (!ethRegistry) return { isV2: false } as const
-  if (name == null) return { isV2: true, ethRegistry } as const
 
   const label = eth2ldLabelForName(name)
   if (label == null) return { isV2: false } as const
@@ -138,12 +132,7 @@ export async function isV2Active(c: Context, name?: string) {
 }
 
 async function configuredV2Deployment(c: Context, ethRegistry: `0x${string}`) {
-  const deployment = v2DeploymentForChain(c.options.chain ?? 'mainnet')
-  if (!deployment) {
-    throw new Error(
-      `ENSv2 deployment is not configured for chain "${c.options.chain ?? 'mainnet'}"`,
-    )
-  }
+  const deployment = addresses[c.options.chain ?? 'mainnet'].v2
   const { client } = clientFromContext(c)
   const registrarRegistry = await client
     .readContract({
@@ -207,9 +196,4 @@ export async function renewalTarget(c: Context, label: string) {
     deployment,
     address: isV1 ? deployment.renewerV1 : deployment.registrar,
   }
-}
-
-export function v2DeploymentForChain(chain: Chain) {
-  const chainAddresses = addresses[chain]
-  return 'v2' in chainAddresses ? chainAddresses.v2 : undefined
 }
