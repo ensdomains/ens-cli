@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { erc20Abi, parseAbi, zeroAddress, zeroHash, type Address } from 'viem'
 import { labelhash } from 'viem/ens'
-import { addresses } from '../src/lib/contracts.ts'
+import { addresses, v2RegistryAbi } from '../src/lib/contracts.ts'
 import { freshLabel, startFork, type Fork } from './harness.ts'
 
 setDefaultTimeout(180_000)
@@ -13,10 +13,6 @@ const YEAR = 31_536_000n
 const CONTENTHASH = '0xe3010170122029f2d17be6139079dc48696d1f582a8530eb9805b561eda517e22a892c7e3f1f'
 const CANNOT_UNWRAP = 1
 
-const registryAbi = parseAbi([
-  'function getState(uint256 anyId) view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))',
-  'function ownerOf(uint256 tokenId) view returns (address)',
-])
 const baseRegistrarAbi = parseAbi([
   'function nameExpires(uint256 id) view returns (uint256)',
   'function ownerOf(uint256 id) view returns (address)',
@@ -37,15 +33,6 @@ beforeAll(async () => {
 })
 
 afterAll(() => fork?.stop())
-
-function state(registry: Address, label: string) {
-  return fork.client.readContract({
-    address: registry,
-    abi: registryAbi,
-    functionName: 'getState',
-    args: [BigInt(labelhash(label))],
-  })
-}
 
 /** Deals mainnet USDC to `payer` and approves `spender` for exactly `amount`. */
 async function payFor(payer: Address, spender: Address, amount: bigint) {
@@ -165,7 +152,7 @@ describe('ENSv2 on mainnet', () => {
   })
 
   test('renew pays USDC to ETHRegistrar and rejects ETH value', async () => {
-    const before = await state(ETH_REGISTRY, label)
+    const before = await fork.state(ETH_REGISTRY, label)
     const price = await fork.ens('price', name, '--renew')
     expect(price).toMatchObject({ operation: 'renewal', registrar: v2.registrar, premium: '0' })
     const renew = await fork.ens('renew', name)
@@ -175,7 +162,7 @@ describe('ENSv2 on mainnet', () => {
     const payer = await fork.account()
     await payFor(payer, v2.registrar, BigInt(price.total))
     await fork.send(payer, renew)
-    expect((await state(ETH_REGISTRY, label)).expiry - before.expiry).toBe(YEAR)
+    expect((await fork.state(ETH_REGISTRY, label)).expiry - before.expiry).toBe(YEAR)
   })
 
   test('subregistry deploy and set, then subname create', async () => {
@@ -193,12 +180,12 @@ describe('ENSv2 on mainnet', () => {
     const create = await fork.ens('subname', 'create', `sub.${name}`, '--owner', subOwner)
     expect(create).toMatchObject({ to: deploy.subregistry, owner: subOwner })
     await fork.send(owner, create)
-    const sub = await state(deploy.subregistry, 'sub')
+    const sub = await fork.state(deploy.subregistry, 'sub')
     expect(sub.status).toBe(2)
     expect(
       await fork.client.readContract({
         address: deploy.subregistry,
-        abi: registryAbi,
+        abi: v2RegistryAbi,
         functionName: 'ownerOf',
         args: [sub.tokenId],
       }),
@@ -290,7 +277,7 @@ describe('ENSv1 names reserved in ENSv2', () => {
     for (const label of CANDIDATE_LABELS) {
       const id = BigInt(labelhash(label))
       const [{ status }, expiry] = await Promise.all([
-        state(ETH_REGISTRY, label),
+        fork.state(ETH_REGISTRY, label),
         fork.client.readContract({
           address: v1.baseRegistrar,
           abi: baseRegistrarAbi,

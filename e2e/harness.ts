@@ -10,6 +10,8 @@ import {
   type Hex,
 } from 'viem'
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
+import { labelhash } from 'viem/ens'
+import { v2RegistryAbi } from '../src/lib/contracts.ts'
 
 const root = new URL('..', import.meta.url).pathname
 
@@ -118,13 +120,8 @@ export async function startFork(opts: { chain: 'mainnet' | 'sepolia'; forkUrl: s
     return receipt
   }
 
-  const upstreamUnavailable = {
-    code: -32603,
-    message: 'Internal error: upstream temporarily unavailable',
-  }
-
   /** Proxies the fork, answering requests that match `fail` with a JSON-RPC error. */
-  function faultyRpc(fail: (body: string) => boolean, error: object = upstreamUnavailable) {
+  function faultyRpc(fail: (body: string) => boolean, error: object) {
     // `fail` sees one JSON-RPC request at a time, including each request in a batch.
     async function answer(request: { id: unknown }) {
       const body = JSON.stringify(request)
@@ -168,6 +165,16 @@ export async function startFork(opts: { chain: 'mainnet' | 'sepolia'; forkUrl: s
     return (await client.getBlock()).timestamp
   }
 
+  /** Reads a label's state from an ENSv2 registry. */
+  function state(registry: Address, label: string) {
+    return client.readContract({
+      address: registry,
+      abi: v2RegistryAbi,
+      functionName: 'getState',
+      args: [BigInt(labelhash(label))],
+    })
+  }
+
   return {
     rpc,
     client,
@@ -180,6 +187,7 @@ export async function startFork(opts: { chain: 'mainnet' | 'sepolia'; forkUrl: s
     fund,
     advance,
     now,
+    state,
     stop: () => anvil.kill(),
   }
 }
