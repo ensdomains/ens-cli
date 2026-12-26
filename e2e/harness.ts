@@ -19,7 +19,10 @@ export type Fork = Awaited<ReturnType<typeof startFork>>
 
 /** Starts an anvil fork that impersonates every sender, so tests can act as any name owner. */
 export async function startFork(opts: { chain: 'mainnet' | 'sepolia'; forkUrl: string }) {
-  const port = 20_000 + Math.floor(Math.random() * 20_000)
+  // Let the OS pick a free port: a random one is sometimes already in use.
+  const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
+  const port = probe.port
+  probe.stop(true)
   const rpc = `http://127.0.0.1:${port}`
   // Load-balanced public RPCs can lag the head; fork a few blocks back so every node has it.
   const head = await createTestClient({ mode: 'anvil', transport: http(opts.forkUrl) })
@@ -40,7 +43,8 @@ export async function startFork(opts: { chain: 'mainnet' | 'sepolia'; forkUrl: s
     { stdout: 'ignore', stderr: 'pipe' },
   )
 
-  const client = createTestClient({ mode: 'anvil', transport: http(rpc) })
+  // The fork fetches state from a public RPC on demand, which can take longer than viem's 10s default.
+  const client = createTestClient({ mode: 'anvil', transport: http(rpc, { timeout: 60_000 }) })
     .extend(publicActions)
     .extend(walletActions)
 
