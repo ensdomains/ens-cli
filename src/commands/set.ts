@@ -127,18 +127,6 @@ async function resolveReverseRegistrar(c: Context): Promise<`0x${string}`> {
   return reverseRegistrar
 }
 
-function encodeSetReverse(name: string): `0x${string}` {
-  return encodeFunctionData({
-    abi: reverseRegistrarAbi,
-    functionName: 'setName',
-    args: [name],
-  })
-}
-
-function normalizeReverseName(name: string): string {
-  return name === '' ? '' : validateName(name)
-}
-
 const resolverOption = z.object({
   resolver: z
     .string()
@@ -170,9 +158,13 @@ export const setCommands = Cli.create('set', {
       },
     ],
     async run(c) {
-      const name = normalizeReverseName(c.args.name)
+      const name = c.args.name === '' ? '' : validateName(c.args.name)
       const reverseRegistrar = await resolveReverseRegistrar(c)
-      const data = encodeSetReverse(name)
+      const data = encodeFunctionData({
+        abi: reverseRegistrarAbi,
+        functionName: 'setName',
+        args: [name],
+      })
       return { to: reverseRegistrar, data, value: '0', name, reverseRegistrar }
     },
   })

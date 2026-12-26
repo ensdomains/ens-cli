@@ -10,7 +10,7 @@ import {
   type Address,
 } from 'viem'
 import { labelhash, namehash, packetToBytes } from 'viem/ens'
-import { addresses } from '../src/lib/contracts.ts'
+import { addresses, baseRegistrarAbi, ensRegistryAbi } from '../src/lib/contracts.ts'
 import {
   ROLE_CAN_TRANSFER_ADMIN,
   V2_DEFAULT_OWNER_ROLE_BITMAP as DEFAULT_SUBNAME_ROLES,
@@ -30,7 +30,6 @@ const mintableAbi = [
   ...parseAbi(['function mint(address to, uint256 amount) external']),
 ] as const
 const registryAbi = parseAbi([
-  'function getState(uint256 anyId) view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))',
   'function ownerOf(uint256 tokenId) view returns (address)',
   'function unsafeTransfer(address to, uint256 tokenId, bytes data)',
 ])
@@ -39,15 +38,6 @@ const nameWrapperAbi = parseAbi([
   'function getData(uint256 id) view returns (address owner, uint32 fuses, uint64 expiry)',
   'function unwrapETH2LD(bytes32 labelhash, address registrant, address controller)',
   'function setFuses(bytes32 node, uint16 ownerControlledFuses) returns (uint32)',
-])
-const ensRegistryAbi = parseAbi([
-  'function owner(bytes32 node) view returns (address)',
-  'function resolver(bytes32 node) view returns (address)',
-  'function setResolver(bytes32 node, address resolver)',
-])
-const baseRegistrarAbi = parseAbi([
-  'function nameExpires(uint256 id) view returns (uint256)',
-  'function ownerOf(uint256 id) view returns (address)',
 ])
 const contenthashAbi = parseAbi(['function contenthash(bytes32 node) view returns (bytes)'])
 const universalResolverAbi = parseAbi([
@@ -72,15 +62,6 @@ afterAll(() => fork?.stop())
 async function payFor(payer: Address, spender: Address, amount: bigint, token: Address = usdc) {
   await fork.write(payer, token, mintableAbi as any, 'mint', [payer, amount])
   await fork.write(payer, token, mintableAbi as any, 'approve', [spender, amount])
-}
-
-function state(registry: Address, label: string) {
-  return fork.client.readContract({
-    address: registry,
-    abi: registryAbi,
-    functionName: 'getState',
-    args: [BigInt(labelhash(label))],
-  })
 }
 
 function tokenOwner(registry: Address, tokenId: bigint) {
@@ -254,7 +235,7 @@ describe('ENSv2 name lifecycle', () => {
   })
 
   test('renew goes through ETHRegistrar and extends the v2 expiry', async () => {
-    const before = await state(ethRegistry, label)
+    const before = await fork.state(ethRegistry, label)
     const price = await fork.ens('price', name, '--renew')
     expect(price).toMatchObject({ operation: 'renewal', registrar: v2.registrar, premium: '0' })
 
@@ -265,7 +246,7 @@ describe('ENSv2 name lifecycle', () => {
     await payFor(payer, v2.registrar, BigInt(price.total))
     await fork.send(payer, renew)
 
-    const after = await state(ethRegistry, label)
+    const after = await fork.state(ethRegistry, label)
     expect(after.expiry - before.expiry).toBe(BigInt(YEAR))
   })
 
@@ -327,7 +308,7 @@ describe('ENSv2 name lifecycle', () => {
       })
       await fork.send(owner, create)
 
-      const subState = await state(subregistry, 'sub')
+      const subState = await fork.state(subregistry, 'sub')
       expect(subState.status).toBe(2)
       expect(await tokenOwner(subregistry, subState.tokenId)).toBe(subOwner)
     })
@@ -336,13 +317,13 @@ describe('ENSv2 name lifecycle', () => {
       // A UserRegistry whose root account keeps admin roles is not emancipated, so the
       // contracts only allow unsafeTransfer, which still requires ROLE_CAN_TRANSFER_ADMIN.
       const recipient = await fork.account()
-      const { tokenId } = await state(subregistry, 'sub')
+      const { tokenId } = await fork.state(subregistry, 'sub')
       await fork.write(subOwner, subregistry, registryAbi, 'unsafeTransfer', [
         recipient,
         tokenId,
         '0x',
       ])
-      expect(await tokenOwner(subregistry, (await state(subregistry, 'sub')).tokenId)).toBe(
+      expect(await tokenOwner(subregistry, (await fork.state(subregistry, 'sub')).tokenId)).toBe(
         recipient,
       )
       subOwner = recipient
@@ -363,7 +344,7 @@ describe('ENSv2 name lifecycle', () => {
           roles,
         ),
       )
-      const { tokenId } = await state(subregistry, 'locked')
+      const { tokenId } = await fork.state(subregistry, 'locked')
       const recipient = await fork.account()
       await expect(
         fork.write(holder, subregistry, registryAbi, 'unsafeTransfer', [recipient, tokenId, '0x']),
@@ -430,7 +411,7 @@ async function findReservedNames(count: number): Promise<ReservedName[]> {
   for (const label of CANDIDATE_LABELS) {
     const name = `${label}.eth`
     const [{ status }, [owner, fuses], v1Expiry] = await Promise.all([
-      state(ethRegistry, label),
+      fork.state(ethRegistry, label),
       fork.client.readContract({
         address: addresses.sepolia.nameWrapper,
         abi: nameWrapperAbi,
@@ -524,7 +505,7 @@ describe('ENSv1 names reserved in ENSv2', () => {
       args: [BigInt(labelhash(wrapped.label))],
     })
     expect(v1Expiry - wrapped.v1Expiry).toBe(BigInt(YEAR))
-    expect((await state(ethRegistry, wrapped.label)).status).toBe(1)
+    expect((await fork.state(ethRegistry, wrapped.label)).status).toBe(1)
   })
 
   test('set and get records on a v1 resolver use namehash setters', async () => {
@@ -609,7 +590,7 @@ describe('ENSv1 names reserved in ENSv2', () => {
     // Probes whose failure would otherwise target the bridge or pick the wrong setters.
     const getResolver = toFunctionSelector('getResolver(bytes)')
     const v2Setters = `0x01ffc9a7${toFunctionSelector('setAddress(bytes,uint256,bytes)').slice(2)}`
-    const via = async (probe: string, error: object | undefined, run: (url: string) => unknown) => {
+    const via = async (probe: string, error: object, run: (url: string) => unknown) => {
       const proxy = fork.faultyRpc((body) => body.includes(`"data":"${probe}`), error)
       try {
         await run(proxy.url)

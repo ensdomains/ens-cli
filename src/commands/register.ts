@@ -4,23 +4,12 @@ import { encodeFunctionData, getAddress, toHex } from 'viem/utils'
 import { ethRegistrarAbi, ethRegistrarControllerAbi, addresses } from '../lib/contracts.ts'
 import { globalOptions, globalEnv, clientFromContext, activeV2Deployment } from '../lib/context.ts'
 import { extractLabel, asHex, durationFromOption, ownerFromOption } from '../lib/utils.ts'
-import { getRegisterPrice, resolveDeployedOwnedResolver } from '../lib/v2.ts'
+import { getRegisterPrice, resolveDeployedOwnedResolver, resolverSource } from '../lib/v2.ts'
 
 function generateSecret(): `0x${string}` {
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   return toHex(bytes)
-}
-
-type Registration = {
-  label: string
-  owner: `0x${string}`
-  duration: bigint
-  secret: `0x${string}`
-  resolver: `0x${string}`
-  data: readonly `0x${string}`[]
-  reverseRecord: number
-  referrer: `0x${string}`
 }
 
 function buildRegistration(opts: {
@@ -30,13 +19,9 @@ function buildRegistration(opts: {
   secret: `0x${string}`
   resolver: `0x${string}`
   reverseRecord: boolean
-}): Registration {
+}) {
   return {
-    label: opts.label,
-    owner: opts.owner,
-    duration: opts.duration,
-    secret: opts.secret,
-    resolver: opts.resolver,
+    ...opts,
     data: [],
     reverseRecord: opts.reverseRecord ? 1 : 0,
     referrer: zeroHash,
@@ -160,12 +145,7 @@ export const registerCommands = Cli.create('register', {
           owner,
           duration: duration.toString(),
           resolver,
-          resolverSource:
-            c.options.resolver != null
-              ? 'option'
-              : resolver === zeroAddress
-                ? 'none'
-                : 'ownedResolver',
+          resolverSource: resolverSource(c.options.resolver, resolver),
           subregistry,
           paymentToken,
           referrer,
@@ -326,12 +306,7 @@ export const registerCommands = Cli.create('register', {
           owner,
           duration: duration.toString(),
           resolver,
-          resolverSource:
-            c.options.resolver != null
-              ? 'option'
-              : resolver === zeroAddress
-                ? 'none'
-                : 'ownedResolver',
+          resolverSource: resolverSource(c.options.resolver, resolver),
           subregistry,
           paymentToken,
           referrer,

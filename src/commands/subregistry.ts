@@ -3,7 +3,7 @@ import { zeroAddress } from 'viem'
 import { decodeFunctionResult, encodeFunctionData, getAddress, isAddressEqual } from 'viem/utils'
 import { v2RegistryAbi, userRegistryAbi, verifiableFactoryAbi } from '../lib/contracts.ts'
 import { globalOptions, globalEnv, clientFromContext, activeV2Deployment } from '../lib/context.ts'
-import { durationFromOption, validateName } from '../lib/utils.ts'
+import { validateName } from '../lib/utils.ts'
 import {
   ALL_ROLES,
   V2Status,
@@ -14,17 +14,6 @@ import {
   parseBigIntOption,
   v2LabelId,
 } from '../lib/v2.ts'
-
-function requiredAddress(
-  value: string | undefined,
-  fallback: `0x${string}` | undefined,
-  optionName: string,
-  description: string,
-) {
-  if (value) return getAddress(value)
-  if (fallback) return fallback
-  throw new Error(`${description} is not configured for this chain. Pass ${optionName} <address>.`)
-}
 
 async function simulateDeployProxyAddress(opts: {
   client: ReturnType<typeof clientFromContext>['client']
@@ -122,12 +111,9 @@ export const subregistryCommands = Cli.create('subregistry', {
         : c.options.admin
           ? getAddress(c.options.admin)
           : deployer
-      const implementation = requiredAddress(
-        c.options.implementation,
-        v2Deployment.subregistryImplementation,
-        '--implementation',
-        'UserRegistry implementation',
-      )
+      const implementation = c.options.implementation
+        ? getAddress(c.options.implementation)
+        : v2Deployment.subregistryImplementation
       const salt = c.options.salt ? BigInt(c.options.salt) : defaultUserRegistrySalt(name)
       const roleBitmap = parseBigIntOption(c.options.roleBitmap, ALL_ROLES)
 
