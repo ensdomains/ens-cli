@@ -1,6 +1,10 @@
 name: Preview Release
 
-on: [push, pull_request]
+# Not on every push: a PR branch would publish the same commit twice, and the second one fails.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions: {}
 
