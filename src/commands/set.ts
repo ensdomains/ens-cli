@@ -16,6 +16,7 @@ import {
   clientFromContext,
   isV2Active,
   universalResolverParam,
+  validateNameOrTld,
   type Context,
 } from '../lib/context.ts'
 import { V2Status } from '../lib/v2.ts'
@@ -191,7 +192,7 @@ export const setCommands = Cli.create('set', {
       },
     ],
     async run(c) {
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const coinType = resolveCoinType(c.options)
       const { resolver, encode, ...warning } = await recordTarget(c, name)
       const data = encode({ type: 'address', address: c.options.address, coinType })
@@ -219,7 +220,7 @@ export const setCommands = Cli.create('set', {
       },
     ],
     async run(c) {
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const { resolver, encode, ...warning } = await recordTarget(c, name)
       const data = encode({ type: 'text', key: c.options.key, value: c.options.value })
       return { to: resolver, data, value: '0', ...warning }
@@ -247,7 +248,7 @@ export const setCommands = Cli.create('set', {
       },
     ],
     async run(c) {
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const { resolver, encode, ...warning } = await recordTarget(c, name)
       const data = encode({ type: 'contenthash', hash: c.options.hash })
       return { to: resolver, data, value: '0', ...warning }
@@ -275,7 +276,7 @@ export const setCommands = Cli.create('set', {
       },
     ],
     async run(c) {
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const operations = parseRecordOperations(c.options.data)
       const { resolver, encode, ...warning } = await recordTarget(c, name)
       const calls = operations.map(encode)

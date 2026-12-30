@@ -78,7 +78,7 @@ export const subnameCommands = Cli.create('subname', {
       const v2Deployment = v2.deployment
       const parent = await getV2ParentRegistryForName({
         client,
-        rootRegistry: v2Deployment.registry,
+        rootRegistry: v2Deployment.rootRegistry,
         name,
       })
 

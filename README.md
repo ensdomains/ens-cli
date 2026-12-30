@@ -59,6 +59,7 @@ ens get avatar vitalik.eth
 ens whois vitalik.eth
 ens whois sub.nick.eth
 ens whois ens.domains
+ens whois com  # a TLD
 ```
 
 ### Availability & Pricing
@@ -96,7 +97,7 @@ On ENSv2, `--resolver` defaults to the owner's deployed permissioned resolver wh
 
 ### Resolver management
 
-Change the resolver for an already-registered name. Auto-routes between the v2 registry, the v1 NameWrapper (for wrapped names), and the v1 ENS registry (for unwrapped names).
+Change the resolver for an already-registered name. DNS names and TLDs that are registered in ENSv2 work like `.eth` names. Auto-routes between the v2 registry, the v1 NameWrapper (for wrapped names), and the v1 ENS registry (for unwrapped names).
 
 ```sh
 ens resolver set myname.eth --resolver 0xResolverAddr --chain sepolia
@@ -104,6 +105,22 @@ ens resolver set myname.eth --resolver 0xResolverAddr --chain sepolia
 ```
 
 Transaction must be sent from the name owner (or an approved operator).
+
+### DNS names and TLDs (ENSv2)
+
+`ens import` brings a DNS name into ENSv2. It needs DNSSEC and a TXT record at `_ens.<name>` with the value `a=0xOwner`. The `ens tld` commands are for the operator of a TLD, whose record at `_ens.<tld>` also has the value `policy_hash=0x...`.
+
+```sh
+ens import name.co --registrar 0xDNSRegistrar
+
+ens tld status co --oracle 0xTLDOracle
+ens tld claim co --oracle 0xTLDOracle    # starts the claim, or a change of policy hash
+ens tld finish co --oracle 0xTLDOracle   # after the wait, with a newer DNSSEC signature
+ens tld renew co --oracle 0xTLDOracle
+ens tld disable name.co --registrar 0xDNSRegistrar
+```
+
+These contracts have no configured address yet, so `--registrar` and `--oracle` are required. The proof comes from a DNS-over-HTTPS server; use `--doh <url>` to choose another one. It is checked against the root keys that the contract trusts.
 
 ### Reverse record
 
@@ -329,6 +346,7 @@ ETH_RPC_URL=http://localhost:8545 bun src/index.ts available myname.eth
 `bun run test` runs the CLI against local [anvil](https://getfoundry.sh) forks of Sepolia and mainnet. Each test generates calldata with the real CLI, sends it from an impersonated account, and checks the resulting onchain state. Foundry must be installed. The forks use public RPCs by default; set `SEPOLIA_RPC_URL` or `MAINNET_RPC_URL` to use your own.
 
 - `e2e/sepolia.test.ts` covers ENSv2 registration, records, primary names, renewals, subregistries, and subnames, plus ENSv1 names reserved in ENSv2: renewal through `ETHRenewerV1`, v1 resolver and subname routing, and all three migration paths.
+- `e2e/dns-names.test.ts` covers how commands route DNS names and TLDs. It uses an in-memory chain, so it needs neither Foundry nor a network.
 - `e2e/mainnet.test.ts` covers the live mainnet ENSv2 deployment: registration paid in USDC, records, primary names, renewals, subregistries, and subnames, plus renewal of reserved names through `ETHRenewerV1`, unwrapped and wrapped locked migrations, and errors for transactions that would revert.
 
 ### Command design conventions

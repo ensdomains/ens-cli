@@ -2,8 +2,15 @@ import { Cli, z } from 'incur'
 import { zeroAddress } from 'viem'
 import { decodeFunctionResult, encodeFunctionData, getAddress, isAddressEqual } from 'viem/utils'
 import { v2RegistryAbi, userRegistryAbi, verifiableFactoryAbi } from '../lib/contracts.ts'
-import { globalOptions, globalEnv, clientFromContext, activeV2Deployment } from '../lib/context.ts'
-import { validateName } from '../lib/utils.ts'
+import {
+  globalOptions,
+  globalEnv,
+  clientFromContext,
+  activeV2Deployment,
+  activeV2Name,
+  validateNameOrTld,
+} from '../lib/context.ts'
+import { eth2ldLabelForName, validateName } from '../lib/utils.ts'
 import {
   ALL_ROLES,
   V2Status,
@@ -88,9 +95,13 @@ export const subregistryCommands = Cli.create('subregistry', {
         )
       }
 
+      if (eth2ldLabelForName(name) == null && !(await activeV2Name(c, name))) {
+        throw new Error(`"${name}" is not registered in ENSv2, so it cannot have a subregistry.`)
+      }
+
       const existing = await getV2RegistryForName({
         client,
-        rootRegistry: v2Deployment.registry,
+        rootRegistry: v2Deployment.rootRegistry,
         name,
       })
 
@@ -98,7 +109,7 @@ export const subregistryCommands = Cli.create('subregistry', {
         return {
           name,
           subregistry: existing.registry,
-          registry: v2Deployment.registry,
+          registry: existing.tldRegistry,
           version: 'v2',
           alreadySet: true,
           note: `"${name}" already has a subregistry. No deployment needed.`,
@@ -173,7 +184,7 @@ export const subregistryCommands = Cli.create('subregistry', {
   })
   .command('set', {
     description:
-      'Generate calldata to set the subregistry of an existing ENSv2 name. For 2LD .eth names this targets the .eth registry; for deeper names it targets the parent subregistry.',
+      'Generate calldata to set the subregistry of an existing ENSv2 name. Targets the parent registry: the TLD registry for a 2LD, the parent subregistry for a deeper name, or the root registry for a TLD.',
     args: z.object({
       name: z.string().describe('ENSv2 name to update (e.g. parent.eth)'),
     }),
@@ -185,7 +196,7 @@ export const subregistryCommands = Cli.create('subregistry', {
     env: globalEnv,
     async run(c) {
       const { client } = clientFromContext(c)
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const subregistry = getAddress(c.options.registry)
       const v2Deployment = await activeV2Deployment(c)
       if (!v2Deployment) {
@@ -196,7 +207,7 @@ export const subregistryCommands = Cli.create('subregistry', {
 
       const parent = await getV2ParentRegistryForName({
         client,
-        rootRegistry: v2Deployment.registry,
+        rootRegistry: v2Deployment.rootRegistry,
         name,
       })
 

@@ -1,7 +1,7 @@
 import { Cli, z } from 'incur'
 import { zeroAddress } from 'viem'
 import { encodeFunctionData, getAddress, isAddressEqual, isHex, toHex } from 'viem/utils'
-import { labelhash, namehash } from 'viem/ens'
+import { namehash } from 'viem/ens'
 import {
   addresses,
   ensRegistryAbi,
@@ -16,14 +16,17 @@ import {
   clientFromContext,
   activeV2Deployment,
   activeV2Name,
+  validateNameOrTld,
 } from '../lib/context.ts'
-import { validateName, eth2ldLabel } from '../lib/utils.ts'
+import { validateName, eth2ldLabel, eth2ldLabelForName } from '../lib/utils.ts'
 import {
   ALL_ROLES,
   V2Status,
   computeOwnedResolverAddress,
   defaultOwnedResolverSalt,
   formatSalt,
+  getV2ParentRegistryForName,
+  v2LabelId,
 } from '../lib/v2.ts'
 import { encodeV2RecordOperation, parseRecordOperations } from '../lib/records.ts'
 
@@ -181,22 +184,37 @@ export const resolverCommands = Cli.create('resolver', {
     env: globalEnv,
     async run(c) {
       const { client, chain } = clientFromContext(c)
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const resolver = getAddress(c.options.resolver)
-      const v2 = await activeV2Name(c, name)
+      const v2 = name.includes('.')
+        ? await activeV2Name(c, name)
+        : { deployment: await activeV2Deployment(c) }
 
-      if (v2) {
-        const v2Deployment = v2.deployment
-        const label = eth2ldLabel(name)
-        if (label == null) {
+      if (v2?.deployment) {
+        if (eth2ldLabelForName(name) != null && eth2ldLabel(name) == null) {
           throw new Error('ENSv2 resolver set currently only supports 2LD .eth names')
         }
-        const anyId = BigInt(labelhash(label))
+        const { label, parent, registry, missingName } = await getV2ParentRegistryForName({
+          client,
+          rootRegistry: v2.deployment.rootRegistry,
+          name,
+        })
+        if (isAddressEqual(registry, zeroAddress)) {
+          throw new Error(
+            `Parent "${parent}" has no ENSv2 subregistry, so "${name}" cannot be updated. Missing subregistry for "${missingName}".`,
+          )
+        }
+        const anyId = v2LabelId(label)
 
-        const { status, latestOwner, tokenId } = v2.nameState
+        const { status, latestOwner, tokenId } = await client.readContract({
+          address: registry,
+          abi: v2RegistryAbi,
+          functionName: 'getState',
+          args: [anyId],
+        })
         if (status !== V2Status.REGISTERED) {
           throw new Error(
-            `"${name}" is not registered on the v2 registry (status=${status}). Register it first via ens register.`,
+            `"${name}" is not registered on the v2 registry (status=${status}).${eth2ldLabel(name) == null ? '' : ' Register it first via ens register.'}`,
           )
         }
 
@@ -207,13 +225,13 @@ export const resolverCommands = Cli.create('resolver', {
         })
 
         return {
-          to: v2Deployment.registry,
+          to: registry,
           data,
           value: '0',
           name,
           label,
           resolver,
-          registry: v2Deployment.registry,
+          registry,
           tokenId: tokenId.toString(),
           latestOwner,
           version: 'v2',

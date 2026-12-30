@@ -1,12 +1,12 @@
 import { Cli, z } from 'incur'
 import { getAddress } from 'viem/utils'
 import { getEnsAddress, getEnsName, getEnsText, getEnsAvatar } from 'viem/ens'
-import { validateName } from '../lib/utils.ts'
 import {
   globalOptions,
   globalEnv,
   clientFromContext,
   universalResolverParam,
+  validateNameOrTld,
 } from '../lib/context.ts'
 import { coinTypeOptions, formatResolvedAddress, resolveCoinType } from '../lib/cointype.ts'
 
@@ -24,7 +24,7 @@ export const getCommands = Cli.create('get', {
     env: globalEnv,
     async run(c) {
       const { client } = clientFromContext(c)
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const coinType = resolveCoinType(c.options)
       const address = await getEnsAddress(client, {
         name,
@@ -75,7 +75,7 @@ export const getCommands = Cli.create('get', {
     env: globalEnv,
     async run(c) {
       const { client } = clientFromContext(c)
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const value = await getEnsText(client, {
         name,
         key: c.options.key,
@@ -93,7 +93,7 @@ export const getCommands = Cli.create('get', {
     env: globalEnv,
     async run(c) {
       const { client } = clientFromContext(c)
-      const name = validateName(c.args.name)
+      const name = await validateNameOrTld(c, c.args.name)
       const avatar = await getEnsAvatar(client, {
         name,
         ...universalResolverParam(c),
