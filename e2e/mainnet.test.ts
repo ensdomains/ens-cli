@@ -1,7 +1,20 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { erc20Abi, parseAbi, zeroAddress, zeroHash, type Address } from 'viem'
+import {
+  encodeFunctionData,
+  erc20Abi,
+  maxUint64,
+  parseAbi,
+  zeroAddress,
+  zeroHash,
+  type Address,
+} from 'viem'
 import { labelhash } from 'viem/ens'
-import { addresses, v2RegistryAbi } from '../src/lib/contracts.ts'
+import {
+  addresses,
+  userRegistryAbi,
+  v2RegistryAbi,
+  verifiableFactoryAbi,
+} from '../src/lib/contracts.ts'
 import { freshLabel, startFork, type Fork } from './harness.ts'
 
 setDefaultTimeout(180_000)
@@ -252,6 +265,108 @@ describe('ENSv2 on mainnet', () => {
     await expect(fork.ens('renew', unregistered)).rejects.toThrow('Cannot renew')
     await expect(fork.ens('price', unregistered, '--renew')).rejects.toThrow('Cannot renew')
     await expect(fork.ens('renew', name, '--payment-token', owner)).rejects.toThrow('Cannot renew')
+  })
+})
+
+describe('DNS names and TLDs in ENSv2', () => {
+  // The DNS registrar is not live, so the holder of the .co token attaches a registry here.
+  const ROOT_REGISTRY = '0x2553c09bE6447BeFfdB86FA622ad41fB8f77A91e'
+  const ALL_ROLES = BigInt(`0x${'1'.repeat(64)}`)
+  // The roles that ETHRegistrar gives: set resolver and subregistry, their admin roles, and transfer.
+  const OWNER_ROLES = 0x01100000n | (0x11100000n << 128n)
+  const label = freshLabel('e2e')
+  const name = `${label}.co`
+  let safe: Address
+  let owner: Address
+  let registry: Address
+
+  beforeAll(async () => {
+    safe = (await fork.ens('whois', 'co')).owner
+    owner = await fork.account()
+    await fork.fund(safe)
+    const initialize = encodeFunctionData({
+      abi: userRegistryAbi,
+      functionName: 'initialize',
+      args: [[{ account: safe, roleBitmap: ALL_ROLES }]],
+    })
+    const args = [v2.subregistryImplementation, BigInt(labelhash(label)), initialize] as const
+    const { result } = await fork.client.simulateContract({
+      account: safe,
+      address: v2.resolverFactory,
+      abi: verifiableFactoryAbi,
+      functionName: 'deployProxy',
+      args,
+    })
+    registry = result
+    await fork.write(safe, v2.resolverFactory, verifiableFactoryAbi, 'deployProxy', [...args])
+  })
+
+  test('a DNS name that is not in ENSv2 keeps its ENSv1 behavior', async () => {
+    expect(await fork.ens('whois', name)).toMatchObject({ kind: 'v1', owner: null })
+    await expect(fork.ens('subregistry', 'deploy', name, '--deployer', owner)).rejects.toThrow(
+      'not registered in ENSv2',
+    )
+  })
+
+  test('subregistry set and whois work on a TLD', async () => {
+    const set = await fork.ens('subregistry', 'set', 'co', '--registry', registry)
+    expect(set.to).toBe(ROOT_REGISTRY)
+    await expect(fork.send(owner, set)).rejects.toThrow()
+    await fork.send(safe, set)
+    expect(await fork.ens('whois', 'co')).toMatchObject({
+      owner: safe,
+      registry: ROOT_REGISTRY,
+      status: 'REGISTERED',
+      expiryDate: null,
+    })
+  })
+
+  test('a registered DNS name takes a resolver, records, a subregistry and a subname', async () => {
+    const { resolver: bridge } = await fork.ens('whois', 'co')
+    await fork.write(safe, registry, v2RegistryAbi, 'register', [
+      label,
+      owner,
+      zeroAddress,
+      bridge,
+      OWNER_ROLES,
+      maxUint64,
+    ])
+    expect(await fork.ens('whois', name)).toMatchObject({
+      kind: 'v2',
+      owner,
+      registry,
+      resolver: bridge,
+      expiry: maxUint64.toString(),
+      expiryDate: null,
+    })
+
+    const deploy = await fork.ens('resolver', 'deploy', owner)
+    await fork.send(owner, deploy)
+    const setResolver = await fork.ens('resolver', 'set', name, '--resolver', deploy.resolver)
+    expect(setResolver).toMatchObject({ to: registry, version: 'v2' })
+    await expect(fork.send(await fork.account(), setResolver)).rejects.toThrow()
+    await fork.send(owner, setResolver)
+    await fork.send(owner, await fork.ens('set', 'address', name, '--address', owner))
+    expect(await fork.ens('get', 'address', name)).toMatchObject({ address: owner })
+
+    const sub = await fork.ens('subregistry', 'deploy', name, '--deployer', owner)
+    await fork.send(owner, sub)
+    await fork.send(
+      owner,
+      await fork.ens('subregistry', 'set', name, '--registry', sub.subregistry),
+    )
+    await fork.send(owner, await fork.ens('subname', 'create', `a.${name}`, '--owner', owner))
+    expect(await fork.ens('whois', `a.${name}`)).toMatchObject({
+      kind: 'v2',
+      owner,
+      registry: sub.subregistry,
+    })
+  })
+
+  test('resolver set changes the resolver of a TLD', async () => {
+    const { resolver } = await fork.ens('resolver', 'deploy', owner)
+    await fork.send(safe, await fork.ens('resolver', 'set', 'co', '--resolver', resolver))
+    expect(await fork.ens('whois', 'co')).toMatchObject({ resolver })
   })
 })
 

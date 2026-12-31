@@ -4,16 +4,19 @@ import { normalize } from 'viem/ens'
 
 export const ONE_YEAR = 31536000n
 
-export function validateName(name: string): string {
+export function normalizeName(name: string): string {
   if (!name.trim()) {
     throw new Error('Name cannot be empty.')
   }
-  let normalized: string
   try {
-    normalized = normalize(name)
+    return normalize(name)
   } catch {
     throw new Error(`Invalid ENS name: "${name}". Could not normalize name.`)
   }
+}
+
+export function validateName(name: string): string {
+  const normalized = normalizeName(name)
   if (!normalized.includes('.')) {
     throw new Error(
       `Invalid ENS name: "${normalized}". Expected a fully qualified name (e.g. name.eth).`,

@@ -1,5 +1,5 @@
 import { Cli, z } from 'incur'
-import { isAddressEqual, zeroAddress } from 'viem'
+import { isAddressEqual, maxUint64, zeroAddress } from 'viem'
 import { bytesToHex } from 'viem/utils'
 import { labelhash, namehash, packetToBytes } from 'viem/ens'
 import {
@@ -9,6 +9,7 @@ import {
   settled,
   universalResolverAddress,
   v2RootRegistry,
+  validateNameOrTld,
 } from '../lib/context.ts'
 import {
   addresses,
@@ -17,7 +18,7 @@ import {
   nameWrapperAbi,
   universalResolverAbi,
 } from '../lib/contracts.ts'
-import { validateName, eth2ldLabel } from '../lib/utils.ts'
+import { eth2ldLabel, eth2ldLabelForName } from '../lib/utils.ts'
 import { V2Status, findV2Entry, isV1Bridge } from '../lib/v2.ts'
 
 function toNullableAddress(value: `0x${string}`) {
@@ -30,6 +31,8 @@ function mapStatus(status: number | bigint) {
 
 function formatExpiry(expiry: bigint) {
   if (expiry === 0n) return { expiry: null, expiryDate: null }
+  // Imported DNS names and most TLDs never expire: their expiry is the uint64 maximum.
+  if (expiry === maxUint64) return { expiry, expiryDate: null }
   return {
     expiry,
     expiryDate: new Date(Number(expiry) * 1000).toISOString(),
@@ -38,7 +41,7 @@ function formatExpiry(expiry: bigint) {
 
 export const whoisCommand = Cli.create('whois', {
   description:
-    'Show the owner, resolver, and expiry of any ENS name (.eth names, subnames, and DNS names), following ENSv2 resolution',
+    'Show the owner, resolver, and expiry of any ENS name (.eth names, subnames, DNS names, and TLDs), following ENSv2 resolution',
   args: z.object({
     name: z
       .string()
@@ -48,7 +51,7 @@ export const whoisCommand = Cli.create('whois', {
   env: globalEnv,
   async run(c) {
     const { client, chain } = clientFromContext(c)
-    const name = validateName(c.args.name)
+    const name = await validateNameOrTld(c, c.args.name)
     const node = namehash(name)
     const label = eth2ldLabel(name)
     const v1 = addresses[chain]
@@ -102,8 +105,10 @@ export const whoisCommand = Cli.create('whois', {
         findV2Entry({ client, rootRegistry, name }),
       ])
 
-      if (!bridged) {
-        const { state } = entry
+      const { state } = entry
+      // An imported DNS name is owned in ENSv2, even while it still resolves through the bridge.
+      const importedToV2 = eth2ldLabelForName(name) == null && state?.status === V2Status.REGISTERED
+      if (!bridged || importedToV2) {
         return {
           name,
           kind: 'v2',

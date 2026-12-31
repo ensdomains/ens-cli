@@ -231,6 +231,7 @@ export const compositeResolverAbi = parseAbi([
 export const v1BridgeResolverAbi = parseAbi([
   'function REGISTRY_V1() view returns (address)',
   'function ENS_REGISTRY_V1() view returns (address)',
+  'function supportsInterface(bytes4 interfaceId) view returns (bool)',
 ])
 
 export const ensRegistryAbi = parseAbi([
@@ -253,6 +254,7 @@ export const universalResolverAbi = parseAbi([
 export const v2RegistryAbi = parseAbi([
   'function getState(uint256 anyId) external view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))',
   'function getSubregistry(string label) external view returns (address)',
+  'function getResolver(string label) external view returns (address)',
   'function findOwner(string label) external view returns (address)',
   'function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expires) external returns (uint256 tokenId)',
   'function ownerOf(uint256 tokenId) external view returns (address)',
@@ -335,3 +337,33 @@ export const addresses = {
 } as const
 
 export type Chain = keyof typeof addresses
+
+/** The ENSv2 DNSRegistrar, which imports DNS names. It has no fixed address yet. */
+export const dnsRegistrarAbi = parseAbi([
+  'struct RRSetWithSignature { bytes rrset; bytes sig; }',
+  'function DNSSEC_ORACLE() view returns (address)',
+  'function ROOT_REGISTRY() view returns (address)',
+  'function TOKEN_OWNER() view returns (address)',
+  'function defaultResolver() view returns (address)',
+  'function isClaimable(bytes name) view returns (bool)',
+  'function claim(bytes name, address subregistry, address resolver, RRSetWithSignature[] rrs) returns (address parentRegistry, uint256 tokenId)',
+  'function disable(bytes name)',
+])
+
+/** The TLD Oracle, which assigns TLDs to their operators. It has no fixed address yet. */
+export const tldOracleAbi = parseAbi([
+  'struct RRSetWithSignature { bytes rrset; bytes sig; }',
+  'function ROOT() view returns (address)',
+  'function verifier() view returns (address)',
+  'function config() view returns (uint32 maxAge, uint32 executionPeriod, uint32 maxPause, address guardian, address council, uint32 minWindow, uint32 maxWindow, uint16 minRate, uint16 maxRate, address predecessor)',
+  'function pending(uint256 id) view returns (address operator, bytes32 policy, uint64 ready, bool update)',
+  'function assigned(uint256 id) view returns (bool set, uint32 inception, bytes32 policy)',
+  'function releasing(uint256 id) view returns (uint8 signal, uint64 ready)',
+  'function reclaimReady(uint256 id) view returns (uint64)',
+  'function pausedUntil() view returns (uint64)',
+  'function propose(string label, RRSetWithSignature[] chain)',
+  'function execute(string label, RRSetWithSignature[] chain)',
+  'function renew(string label, RRSetWithSignature[] chain)',
+])
+
+export const dnssecOracleAbi = parseAbi(['function anchors() view returns (bytes)'])

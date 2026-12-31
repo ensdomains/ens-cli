@@ -205,23 +205,17 @@ export function splitSubname(name: string): { label: string; parent: string } {
   return { label: name.slice(0, dot), parent: name.slice(dot + 1) }
 }
 
-export function assertV2EthName(name: string) {
-  const labels = name.split('.')
-  if (labels.length < 2 || labels[labels.length - 1] !== 'eth') {
-    throw new Error(`ENSv2 commands currently only support names under .eth. Got: ${name}`)
-  }
-  return labels
-}
-
+/** Walks the ENSv2 registries from the root to the registry that holds the names below `name`. */
 export async function getV2RegistryForName(opts: {
   client: PublicClient
   rootRegistry: `0x${string}`
   name: string
 }) {
-  const labels = assertV2EthName(opts.name)
+  const labels = opts.name.split('.')
   let registry = getAddress(opts.rootRegistry)
+  let tldRegistry: `0x${string}` = zeroAddress
 
-  for (let i = labels.length - 2; i >= 0; i--) {
+  for (let i = labels.length - 1; i >= 0; i--) {
     const label = labels[i]!
     const subregistry = await opts.client.readContract({
       address: registry,
@@ -233,14 +227,16 @@ export async function getV2RegistryForName(opts: {
     if (isAddressEqual(subregistry, zeroAddress)) {
       return {
         registry: zeroAddress,
+        tldRegistry,
         missingName: labels.slice(i, labels.length).join('.'),
       }
     }
 
     registry = getAddress(subregistry)
+    if (i === labels.length - 1) tldRegistry = registry
   }
 
-  return { registry, missingName: null }
+  return { registry, tldRegistry, missingName: null }
 }
 
 export async function getV2ParentRegistryForName(opts: {
@@ -248,16 +244,16 @@ export async function getV2ParentRegistryForName(opts: {
   rootRegistry: `0x${string}`
   name: string
 }) {
-  const { label, parent } = splitSubname(opts.name)
-  const parentLabels = parent.split('.')
-  if (parentLabels.length === 1 && parentLabels[0] === 'eth') {
+  // The root registry holds the TLDs.
+  if (!opts.name.includes('.')) {
     return {
-      label,
-      parent,
+      label: opts.name,
+      parent: '',
       registry: getAddress(opts.rootRegistry),
       missingName: null,
     }
   }
+  const { label, parent } = splitSubname(opts.name)
 
   const result = await getV2RegistryForName({
     client: opts.client,
@@ -279,7 +275,7 @@ type V2Entry =
   | { readonly registry: null; readonly state: null; readonly owner: null }
 
 /** Reads that a contract may not implement resolve to null. */
-function unlessUnsupported<T>(read: Promise<T>) {
+export function unlessUnsupported<T>(read: Promise<T>) {
   return read.catch((error) => {
     if (isUnsupportedCall(error)) return null
     throw error
@@ -330,9 +326,13 @@ export async function findV2Entry(opts: {
   return { registry, state, owner: owner === zeroAddress ? null : owner }
 }
 
+/** ERC-165 ID of IExtendedResolver (ENSIP-10). */
+const EXTENDED_RESOLVER_INTERFACE = '0x9061b923'
+
 /**
  * True when `resolver` is an ENSv2 bridge that resolves through the ENSv1 registry: the
  * ENSV1Resolver for unmigrated names, or the DNSTLDResolver, which checks ENSv1 before DNSSEC.
+ * A DNS registrar also has ENS_REGISTRY_V1, and a disabled name points at it, but it isn't a resolver.
  */
 export async function isV1Bridge(opts: {
   client: PublicClient
@@ -340,19 +340,22 @@ export async function isV1Bridge(opts: {
   registryV1: `0x${string}`
 }) {
   if (isAddressEqual(opts.resolver, zeroAddress)) return false
-  const registries = await Promise.all(
-    (['REGISTRY_V1', 'ENS_REGISTRY_V1'] as const).map((functionName) =>
-      unlessUnsupported(
-        opts.client.readContract({
-          address: opts.resolver,
-          abi: v1BridgeResolverAbi,
-          functionName,
-        }),
-      ),
+  const read = { address: opts.resolver, abi: v1BridgeResolverAbi } as const
+  const [isResolver, ...registries] = await Promise.all([
+    unlessUnsupported(
+      opts.client.readContract({
+        ...read,
+        functionName: 'supportsInterface',
+        args: [EXTENDED_RESOLVER_INTERFACE],
+      }),
     ),
-  )
-  return registries.some(
-    (registry) => registry != null && isAddressEqual(registry, opts.registryV1),
+    ...(['REGISTRY_V1', 'ENS_REGISTRY_V1'] as const).map((functionName) =>
+      unlessUnsupported(opts.client.readContract({ ...read, functionName })),
+    ),
+  ])
+  return (
+    isResolver === true &&
+    registries.some((registry) => registry != null && isAddressEqual(registry, opts.registryV1))
   )
 }
 
